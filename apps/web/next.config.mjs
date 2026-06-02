@@ -1,59 +1,27 @@
 /** @type {import('next').NextConfig} */
 
 /**
- * P0 fix (SEC-131) — security headers.
+ * SEC-131 — security headers.
  *
- * Previously this file had `poweredByHeader: false` and nothing else. The
- * web tier is what owns the auth cookies; a single React-side XSS would
- * drain HttpOnly cookies via a token-stealing redirect with no CSP to
- * stop it.
+ * The web tier owns the auth cookies; a React-side XSS would otherwise drain
+ * HttpOnly cookies via a token-stealing redirect. These headers harden it.
  *
  * - HSTS: 1-year max-age with includeSubDomains + preload.
- * - CSP: `self` for scripts; `'unsafe-inline'` for styles only (Next's
- *   static optimisation injects inline critical CSS without a nonce hook).
- *   Inline scripts blocked entirely. `connect-src` covers the API origin
- *   plus its WebSocket equivalent. `frame-ancestors 'none'` matches the
- *   API CSP.
+ * - CSP: set PER-REQUEST with a fresh nonce in `src/middleware.ts` (NOT here)
+ *   so the Next.js App Router can stamp the nonce onto its inline bootstrap
+ *   scripts and hydrate. A static `script-src 'self'` here blocked those
+ *   inline scripts and left every interactive route on the "Loading…" shell.
  * - Referrer-Policy: strict-origin-when-cross-origin.
  * - Permissions-Policy: deny every feature the dashboard doesn't use.
  * - X-Content-Type-Options nosniff + X-Frame-Options DENY + COOP same-origin.
  */
-function buildCsp() {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3010';
-  let apiHttp = apiBase;
-  let apiWs = apiBase.replace(/^https?:/, (m) => (m === 'https:' ? 'wss:' : 'ws:'));
-  try {
-    const u = new URL(apiBase);
-    apiHttp = `${u.protocol}//${u.host}`;
-    apiWs = `${u.protocol === 'https:' ? 'wss:' : 'ws:'}//${u.host}`;
-  } catch {
-    /* fall through to defaults */
-  }
-  const directives = {
-    'default-src': ["'self'"],
-    'script-src': ["'self'"],
-    // Next's static optimisation injects inline critical CSS without a
-    // nonce hook. unsafe-inline scoped to styles only is the standard
-    // mitigation; it does not weaken script protection.
-    'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:'],
-    'font-src': ["'self'", 'data:'],
-    'connect-src': ["'self'", apiHttp, apiWs],
-    'frame-ancestors': ["'none'"],
-    'base-uri': ["'self'"],
-    'form-action': ["'self'"],
-    'object-src': ["'none'"],
-    'worker-src': ["'self'", 'blob:'],
-    'manifest-src': ["'self'"],
-  };
-  return Object.entries(directives)
-    .map(([k, v]) => `${k} ${v.join(' ')}`)
-    .join('; ');
-}
-
 const securityHeaders = [
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains; preload' },
-  { key: 'Content-Security-Policy', value: buildCsp() },
+  // NOTE: Content-Security-Policy is intentionally NOT set here. It is set
+  // per-request (with a fresh nonce) by src/middleware.ts so the Next.js App
+  // Router can stamp the nonce onto its inline bootstrap scripts and hydrate.
+  // A static `script-src 'self'` here blocked those inline scripts entirely,
+  // which left every interactive route stuck on the "Loading…" shell.
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   {
     key: 'Permissions-Policy',
