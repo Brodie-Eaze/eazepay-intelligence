@@ -9,8 +9,8 @@
     "startCommand": "node apps/api/dist/src/index.js",
     "preDeployCommand": "pnpm --filter api exec prisma migrate deploy",
     "healthcheckPath": "/health",
-    "healthcheckTimeout": 60,
-    "restartPolicyType": "ON_FAILURE",
-    "restartPolicyMaxRetries": 3
+    "healthcheckTimeout": 120,
+    "restartPolicyType": "ALWAYS",
+    "restartPolicyMaxRetries": 50
   }
 }
