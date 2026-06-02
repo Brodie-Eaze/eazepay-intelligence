@@ -6,7 +6,7 @@
     "dockerContext": "."
   },
   "deploy": {
-    "startCommand": "node apps/api/dist/index.js",
+    "startCommand": "node apps/api/dist/src/index.js",
     "preDeployCommand": "pnpm --filter api exec prisma migrate deploy",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 60,
