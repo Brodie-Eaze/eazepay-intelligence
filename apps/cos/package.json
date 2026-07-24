@@ -1,14 +1,16 @@
 {
   "name": "cos",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "setup": "tsx --env-file-if-exists=.env src/setup.ts",
-    "setup:brief": "tsx --env-file-if-exists=.env src/setup.ts --with-brief",
-    "session": "tsx --env-file-if-exists=.env src/run-session.ts"
+    "fleet:apply": "tsx --env-file-if-exists=.env src/fleet.ts apply",
+    "fleet:apply:brief": "tsx --env-file-if-exists=.env src/fleet.ts apply --with-brief",
+    "fleet:status": "tsx --env-file-if-exists=.env src/fleet.ts status",
+    "session": "tsx --env-file-if-exists=.env src/run-session.ts",
+    "alerts:listen": "tsx --env-file-if-exists=.env src/alert-listener.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",

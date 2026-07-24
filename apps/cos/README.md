@@ -1,47 +1,44 @@
-# COS — Chief of Staff agent
+# COS — agent fleet orchestration
 
-An AI Chief of Staff for the EazePay group, built on [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview). Anthropic supplies the harness (agent loop, sandbox, compaction, prompt caching) and the deployment; this package holds only the agent definition and two thin scripts.
+A multi-agent orchestration layer for the EazePay group, built on [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview). The fleet is **declarative**: every agent is a YAML file in `agents/`, applied to your Anthropic account with one command, versioned immutably on every change. Anthropic supplies the hard parts of orchestration — the agent loop, per-session sandbox isolation, crash recovery/rescheduling, parallel session threads, context compaction — so this package stays thin: definitions plus three small clients.
 
-It reads the portfolio through the Eaze Intelligence API — read-only by design, matching the warehouse's own guarantee — keeps cross-session context in a memory store, and can produce a scheduled weekday morning brief.
+## The fleet
 
-## Layout
+| Agent (`agents/*.agent.yaml`) | Role                                                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `chief-of-staff`              | **Coordinator.** Front door. Delegates to the roster below as parallel session threads; synthesises; owns memory. |
+| `portfolio-analyst`           | Deep dive on one business or metric. Separates real movement from ingestion artefacts.                            |
+| `incident-triager`            | Investigates a fired alert: REAL / ARTEFACT / NOISE verdict with evidence.                                        |
 
-| File                 | What it is                                                                                            |
-| -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `cos.agent.yaml`     | The agent definition (model, system prompt, tools). Version-controlled source of truth.               |
-| `src/setup.ts`       | One-time provisioning: agent, environment, vault, memory store, optional scheduled brief. Idempotent. |
-| `src/run-session.ts` | Ad-hoc session runner: streams the agent's answer for a one-off question.                             |
+Coordinator rosters use `{ref: <fleet-name>}` entries in YAML; `fleet:apply` resolves them to real agent IDs (two-pass: specialists first). Add an agent by adding a YAML file and re-running apply.
 
-## Setup (once)
+All agents are read-only on every external system. They share one memory store (cross-session learning: baselines, preferences, false-positive patterns) and one vault (the intelligence-API PAT as an egress-substituted credential — the sandbox never sees the real token).
 
-```bash
-cp apps/cos/.env.example apps/cos/.env
-# fill in ANTHROPIC_API_KEY (and EAZE_INTEL_PAT for API access)
-
-pnpm --filter cos setup          # creates agent + environment + vault + memory store
-# paste the printed COS_* IDs into apps/cos/.env
-
-pnpm --filter cos setup:brief    # optional: 7am weekday morning brief (spends tokens daily)
-```
-
-Re-running `setup` is safe: existing `COS_*` IDs are reused, and the definition in `cos.agent.yaml` is re-applied to the existing agent as a new immutable version (running sessions keep their pinned version). To change the agent's behaviour, edit the YAML and re-run setup — don't create a second agent.
-
-The `EAZE_INTEL_PAT` is stored as a vault `environment_variable` credential with egress limited to the API host. The sandbox only ever sees an opaque placeholder; Anthropic substitutes the real token after the request leaves the sandbox, so nothing running in the session — including the agent itself — can read or exfiltrate it. Use a READ-scoped PAT.
-
-## Ad-hoc sessions
+## Commands
 
 ```bash
-pnpm --filter cos session "Why did MedPay revenue dip this week?"
+cp apps/cos/.env.example apps/cos/.env   # fill in ANTHROPIC_API_KEY (+ EAZE_INTEL_PAT)
+
+pnpm --filter cos fleet:apply            # sync agents/ → Anthropic (idempotent)
+pnpm --filter cos fleet:status           # fleet state vs live versions
+
+pnpm --filter cos session "What needs my attention today?"
+pnpm --filter cos session --agent portfolio-analyst "Deep dive on TradePay arrears"
+
+pnpm --filter cos fleet:apply:brief      # + scheduled weekday morning brief (opt-in)
+pnpm --filter cos alerts:listen          # event-driven: alert webhook → triage session
 ```
 
-Prints a Console trace URL (watch tool calls live), streams the answer, exits when the turn completes. Conversation state, sandbox, and memory persist per session server-side; each invocation is a fresh session that shares the same memory store.
+Name → ID state lands in `.fleet.json` (gitignored — account-specific). Definitions are the only source of truth: edit YAML, re-run `fleet:apply`, and the agent gets a new immutable version while running sessions keep the version they pinned. Roll back by pinning a previous version at session create.
 
-## Morning brief
+## The three entry points
 
-`setup:brief` creates a scheduled deployment (`COS_BRIEF_CRON`, default `0 7 * * 1-5` in `COS_BRIEF_TIMEZONE`, default `Australia/Sydney`). Each firing creates a fresh session that writes `brief.md` to its session outputs. To fetch a run's output: list the deployment's runs to get the `session_id`, then download files scoped to that session via the Files API. Pause with `client.beta.deployments.pause(id)`; manual test run with `client.beta.deployments.run(id)`.
+1. **Ad-hoc** (`session`) — creates a session, streams the answer, prints a Console trace URL where you can watch tool calls and spawned threads live.
+2. **Scheduled** (`fleet:apply:brief`) — a deployment fires a coordinator session every weekday (`COS_BRIEF_CRON` / `COS_BRIEF_TIMEZONE`); runs entirely server-side.
+3. **Event-driven** (`alerts:listen`) — an HTTP listener that turns warehouse alert webhooks into autonomous triage sessions. Signature convention mirrors the warehouse's own inbound webhooks (HMAC-SHA256 over `${timestamp}.${rawBody}`, `x-eazepay-signature` / `x-eazepay-timestamp`, ±300 s tolerance), secret in `COS_ALERT_WEBHOOK_SECRET`. Point the API's webhook-delivery worker (or the alert worker directly) at `POST /alerts`; deploy the listener anywhere with the repo, `pnpm`, and the two env vars — Railway alongside the API is the natural home.
 
 ## Notes
 
-- The agent is **not** given write access to anything except its memory store and session outputs. Extending it (e.g. a Slack MCP server for posting the brief) means adding the server to `cos.agent.yaml` under `mcp_servers` + an `mcp_toolset` tool entry, and storing its OAuth credential in the vault.
-- Prefer updating this package's YAML + re-running setup over editing the agent in the Console, so the definition stays version-controlled.
-- If you adopt the Anthropic CLI, `ant beta:agents update --agent-id $COS_AGENT_ID < cos.agent.yaml` applies the same file from CI.
+- **Where things run:** definitions and clients live here; the agents themselves execute on Anthropic's infrastructure (sandboxed per session), observable at `platform.claude.com` per-session trace pages.
+- **Extending trust:** agents are read-only by design. To let the fleet act (post briefs to Slack, draft emails), add an MCP server to the relevant YAML plus an `mcp_toolset` tool entry, store the OAuth credential in the vault, and prefer `always_ask` permission policies on outward-facing tools until earned.
+- **Blind-spot warning:** the fleet needs a READ-capable PAT for the analytics routes. The existing ingestion PATs are WRITE-scoped; if the analytics surface is cookie-session-only, a read-token surface in `apps/api` is the prerequisite for the fleet to see real data.

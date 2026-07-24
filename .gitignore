@@ -46,3 +46,6 @@ Thumbs.db
 # Generated artifacts
 apps/api/openapi.json
 packages/shared-types/src/api.ts
+
+# COS fleet state (account-specific IDs)
+.fleet.json
