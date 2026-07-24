@@ -4,13 +4,28 @@ A multi-agent orchestration layer for the EazePay group, built on [Claude Manage
 
 ## The fleet
 
+Two coordinators sharing one environment, vault, and memory store.
+
+**Portfolio ops** — internal monitoring:
+
 | Agent (`agents/*.agent.yaml`) | Role                                                                                                              |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `chief-of-staff`              | **Coordinator.** Front door. Delegates to the roster below as parallel session threads; synthesises; owns memory. |
 | `portfolio-analyst`           | Deep dive on one business or metric. Separates real movement from ingestion artefacts.                            |
 | `incident-triager`            | Investigates a fired alert: REAL / ARTEFACT / NOISE verdict with evidence.                                        |
 
-Coordinator rosters use `{ref: <fleet-name>}` entries in YAML; `fleet:apply` resolves them to real agent IDs (two-pass: specialists first). Add an agent by adding a YAML file and re-running apply.
+**Distribution** — the growth loop (source → create → distribute → measure → reallocate). See [`DISTRIBUTION.md`](./DISTRIBUTION.md):
+
+| Agent (`agents/*.agent.yaml`) | Role                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| `growth-lead`                 | **Coordinator.** Runs the distribution loop; decides reallocation.                   |
+| `merchant-prospector`         | SOURCE — finds & qualifies merchant/partner targets.                                 |
+| `campaign-strategist`         | DISTRIBUTE (paid) — plans Meta demand, proposes reallocation.                        |
+| `content-studio`              | CREATE — ad/landing/email copy + Canva creative.                                     |
+| `lifecycle-operator`          | DISTRIBUTE (owned) — CRM (GHL) + email (Gmail) sequences.                            |
+| `channel-analyst`             | MEASURE — ties channels to funded loans in the warehouse. True CAC / ROI. Read-only. |
+
+Coordinator rosters use `{ref: <fleet-name>}` entries in YAML; `fleet:apply` resolves them to real agent IDs (two-pass: specialists first). Distribution agents declare `channels:` (MCP surfaces) wired from env — see [`DISTRIBUTION.md`](./DISTRIBUTION.md). Add an agent by adding a YAML file and re-running apply.
 
 All agents are read-only on every external system. They share one memory store (cross-session learning: baselines, preferences, false-positive patterns) and one vault (the intelligence-API PAT as an egress-substituted credential — the sandbox never sees the real token).
 
@@ -25,7 +40,10 @@ pnpm --filter cos fleet:status           # fleet state vs live versions
 pnpm --filter cos session "What needs my attention today?"
 pnpm --filter cos session --agent portfolio-analyst "Deep dive on TradePay arrears"
 
+pnpm --filter cos session --agent growth-lead "What are our best distribution bets right now?"
+
 pnpm --filter cos fleet:apply:brief      # + scheduled weekday morning brief (opt-in)
+pnpm --filter cos fleet:apply:growth     # + weekly distribution review (opt-in)
 pnpm --filter cos alerts:listen          # event-driven: alert webhook → triage session
 ```
 
