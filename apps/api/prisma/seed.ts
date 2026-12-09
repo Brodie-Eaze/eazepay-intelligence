@@ -30,6 +30,18 @@ function rangeInt(min: number, max: number): number {
 async function main(): Promise<void> {
   console.log('▶ seeding EazePay Intelligence');
 
+  // ─── Bootstrap org ────────────────────────────────────────────────────────
+  // Phase 1.5 retrofit: every tenant-scoped insert now requires `orgId`.
+  // The bootstrap-default-org migration (20260508145000) inserts a row with
+  // slug='default'. Seed data attaches to that org during the migration
+  // window; future multi-tenant seeds would create extra orgs and switch
+  // partition for given subsets.
+  const bootstrapOrg = await prisma.organization.findUniqueOrThrow({
+    where: { slug: 'default' },
+    select: { id: true },
+  });
+  const orgId = bootstrapOrg.id;
+
   // ─── Users ────────────────────────────────────────────────────────────────
   const adminHash = await argon2.hash('Demo!1234', { type: argon2.argon2id });
   const viewerHash = adminHash;
@@ -62,9 +74,10 @@ async function main(): Promise<void> {
     const cost = 1.0;
     const charge = 3.0;
     const partner = await prisma.partner.upsert({
-      where: { externalId },
+      where: { orgId_externalId: { orgId, externalId } },
       create: {
         id: uuidv7(),
+        orgId,
         externalId,
         name: ['Apex Auto', 'Bright Dental', 'Cozy Couches', 'Delta HVAC', 'Eagle Roofing', 'Furry Friends Vet',
                'Gold Coast Auto', 'Harbor Dental', 'Inland Furniture', 'Jet Stream HVAC', 'Keystone Roofing', 'Loyal Companions Vet'][i]!,
@@ -87,7 +100,9 @@ async function main(): Promise<void> {
   for (let i = 0; i < 600; i += 1) {
     const partner = rand(partners);
     const externalApplicationId = `APP-${String(i + 1).padStart(6, '0')}`;
-    const existing = await prisma.application.findUnique({ where: { externalApplicationId } });
+    const existing = await prisma.application.findUnique({
+      where: { orgId_externalApplicationId: { orgId, externalApplicationId } },
+    });
     if (existing) continue;
     const created = new Date(Date.now() - rangeInt(0, 90) * 86_400_000);
     const status = pickWeighted([
@@ -105,6 +120,7 @@ async function main(): Promise<void> {
     const app = await prisma.application.create({
       data: {
         id: uuidv7(),
+        orgId,
         partnerId: partner.id,
         externalApplicationId,
         consumerNameCiphertext: name.ciphertext,
@@ -139,6 +155,7 @@ async function main(): Promise<void> {
       const decisionRow = await prisma.lenderDecision.create({
         data: {
           id: uuidv7(),
+          orgId,
           applicationId: app.id,
           partnerId: partner.id,
           lenderName: lender.name,
@@ -158,6 +175,7 @@ async function main(): Promise<void> {
         const eazepayCut = approvalAmt * 0.05; // 5% origination-share placeholder
         await prisma.revenueEvent.create({
           data: {
+            orgId,
             partnerId: partner.id,
             lenderDecisionId: decisionRow.id,
             source: 'BUZZPAY',
@@ -173,6 +191,7 @@ async function main(): Promise<void> {
         if (Math.random() < 0.05) {
           await prisma.revenueEvent.create({
             data: {
+              orgId,
               partnerId: partner.id,
               lenderDecisionId: decisionRow.id,
               source: 'BUZZPAY',
@@ -208,6 +227,7 @@ async function main(): Promise<void> {
       await prisma.pixieMetric.upsert({
         where: { periodStart_partnerId_period: { periodStart, partnerId: p.id, period: 'DAILY' } },
         create: {
+          orgId,
           partnerId: p.id,
           period: 'DAILY',
           periodStart,
@@ -234,6 +254,7 @@ async function main(): Promise<void> {
             },
           },
           create: {
+            orgId,
             partnerId: p.id,
             source: 'PIXIE',
             stream: 'PIXIE',

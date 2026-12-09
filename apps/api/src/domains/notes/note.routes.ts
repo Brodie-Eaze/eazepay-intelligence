@@ -14,6 +14,7 @@ import { csrfGuard } from '../../shared/middleware/csrf.middleware.js';
 import { requireRole } from '../../shared/middleware/rbac.middleware.js';
 import { writeAuditLog } from '../../shared/middleware/audit-log.middleware.js';
 import { errors } from '../../shared/errors/app-error.js';
+import { getBootstrapOrgId } from '../../shared/tenant/bootstrap-org.js';
 
 const ALLOWED = ['customer', 'partner', 'application', 'lender_decision', 'case'] as const;
 
@@ -60,10 +61,12 @@ export async function registerNoteRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [requireAuth, csrfGuard, requireRole('ADMIN', 'OPERATOR')] },
     async (req, reply) => {
       const auth = req.auth!;
+      const orgId = auth.orgId ?? (await getBootstrapOrgId(prisma));
       const input = CreateSchema.parse(req.body);
       const created = await prisma.note.create({
         data: {
           id: uuidv7(),
+          orgId,
           resourceType: input.resourceType,
           resourceId: input.resourceId,
           authorUserId: auth.userId,

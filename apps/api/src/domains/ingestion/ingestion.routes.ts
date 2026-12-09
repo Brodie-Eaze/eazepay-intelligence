@@ -49,6 +49,7 @@ import { ingestionRateLimit } from '../../shared/middleware/rate-limit-tiers.js'
 import { getEnv } from '../../config/env.js';
 import { writeAuditLog } from '../../shared/middleware/audit-log.middleware.js';
 import { errors } from '../../shared/errors/app-error.js';
+import { getBootstrapOrgId } from '../../shared/tenant/bootstrap-org.js';
 import { WebhookProcessor } from '../webhooks/webhook.service.js';
 import {
   MicampProcessingWebhookSchema,
@@ -258,7 +259,14 @@ async function ingest(args: {
 }): Promise<{ eventId: string; replayed: boolean }> {
   const prisma = getPrisma();
 
-  // Idempotency via the WebhookEvent UNIQUE(source, idempotency_key).
+  // Phase 1.5: WebhookEvent is org-scoped. For PAT-authenticated callers
+  // the PAT is pinned to an org → req.auth.orgId is populated. Cookie-auth
+  // callers go through requireCookieOrBearer which has already established
+  // the user's org context. Bootstrap fallback covers transitional cases.
+  const auth = args.req.auth!;
+  const orgId = auth.orgId ?? (await getBootstrapOrgId(prisma));
+
+  // Idempotency via the WebhookEvent UNIQUE(orgId, source, idempotency_key).
   // Atomic-create-or-find pattern: attempt create + catch P2002 + load the
   // colliding row. The previous findUnique → create pair was a TOCTOU race
   // between two concurrent requests with the same idempotency key — both
@@ -268,6 +276,7 @@ async function ingest(args: {
     event = await prisma.webhookEvent.create({
       data: {
         id: uuidv7(),
+        orgId,
         source: args.source,
         eventType: args.eventType,
         idempotencyKey: args.idempotencyKey,
@@ -282,7 +291,11 @@ async function ingest(args: {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       const existing = await prisma.webhookEvent.findUnique({
         where: {
-          source_idempotencyKey: { source: args.source, idempotencyKey: args.idempotencyKey },
+          orgId_source_idempotencyKey: {
+            orgId,
+            source: args.source,
+            idempotencyKey: args.idempotencyKey,
+          },
         },
       });
       if (existing) return { eventId: existing.id, replayed: true };

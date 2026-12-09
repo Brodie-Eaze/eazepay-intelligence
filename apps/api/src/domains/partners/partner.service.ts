@@ -28,14 +28,15 @@ export class PartnerService {
     return row;
   }
 
-  async create(input: CreatePartnerInput): Promise<Partner> {
-    const exists = await this.repo.findByExternalId(input.externalId);
+  async create(orgId: string, input: CreatePartnerInput): Promise<Partner> {
+    const exists = await this.repo.findByExternalId(orgId, input.externalId);
     if (exists) throw errors.conflict(`Partner with externalId already exists`, { externalId: input.externalId });
     const cost = new Prisma.Decimal(input.pixieDataPullCost);
     const charge = new Prisma.Decimal(input.pixieChargeRate);
     const margin = charge.minus(cost);
     return this.repo.create({
       id: uuidv7(),
+      orgId,
       externalId: input.externalId,
       name: input.name,
       industry: input.industry,

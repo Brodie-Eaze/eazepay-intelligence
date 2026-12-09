@@ -1,8 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { authenticator } from 'otplib';
 import { v7 as uuidv7 } from 'uuid';
-import type { Redis } from 'ioredis';
 import type { User } from '@prisma/client';
+import type { Redis } from 'ioredis';
 
 import { getEnv } from '../../config/env.js';
 import { errors } from '../../shared/errors/app-error.js';
@@ -66,9 +66,15 @@ export class AuthService {
     const env = getEnv();
     const newRaw = AuthRepository.newRawRefreshToken();
     const newExpires = new Date(Date.now() + env.JWT_REFRESH_TTL_SECONDS * 1000);
+    // Phase 1.5 retrofit: refresh tokens carry the org they were issued in.
+    // The new token rotates under the SAME org as the prior token by reusing
+    // the family's org affinity (looked up via the user's oldest Membership;
+    // bootstrap fallback during the multi-tenant transition window).
+    const orgId = await this.repo.resolveOrgIdForUser(user.id);
     await this.repo.rotateRefreshToken({
       oldId: stored.id,
       newRaw,
+      orgId,
       userId: user.id,
       familyId: stored.familyId,
       expiresAt: newExpires,
@@ -94,7 +100,9 @@ export class AuthService {
     const familyId = newRefreshFamilyId();
     const refreshRaw = AuthRepository.newRawRefreshToken();
     const refreshExpires = new Date(Date.now() + env.JWT_REFRESH_TTL_SECONDS * 1000);
+    const orgId = await this.repo.resolveOrgIdForUser(user.id);
     await this.repo.createRefreshToken({
+      orgId,
       userId: user.id,
       familyId,
       rawToken: refreshRaw,
@@ -165,7 +173,9 @@ export class AuthService {
     const env = getEnv();
     const refreshRaw = AuthRepository.newRawRefreshToken();
     const refreshExpires = new Date(Date.now() + env.JWT_REFRESH_TTL_SECONDS * 1000);
+    const orgId = await this.repo.resolveOrgIdForUser(user.id);
     await this.repo.createRefreshToken({
+      orgId,
       userId: user.id,
       familyId,
       rawToken: refreshRaw,

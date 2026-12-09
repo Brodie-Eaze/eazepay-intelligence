@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// Phase 1.5: extended with OFFERED/CONTRACTED/QUARANTINE for GAP-102
+// (EazePay App contract lifecycle: lender presents offer → consumer
+// contracts → optional quarantine for `brand: "direct"` traffic).
 export const ApplicationStatusSchema = z.enum([
   'PENDING',
   'SUBMITTED',
@@ -7,6 +10,9 @@ export const ApplicationStatusSchema = z.enum([
   'APPROVED',
   'DECLINED',
   'FUNDED',
+  'OFFERED',
+  'CONTRACTED',
+  'QUARANTINE',
 ]);
 
 export const ListApplicationsQuerySchema = z.object({

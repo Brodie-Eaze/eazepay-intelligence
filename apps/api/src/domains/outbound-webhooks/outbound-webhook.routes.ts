@@ -7,6 +7,7 @@ import { requireAuth } from '../../shared/middleware/auth.middleware.js';
 import { csrfGuard } from '../../shared/middleware/csrf.middleware.js';
 import { writeAuditLog } from '../../shared/middleware/audit-log.middleware.js';
 import { errors } from '../../shared/errors/app-error.js';
+import { getBootstrapOrgId } from '../../shared/tenant/bootstrap-org.js';
 import { OutboundWebhookService, assertPublicHostname } from './outbound-webhook.service.js';
 import { enqueueWebhookDelivery } from '../../shared/queues/webhook-delivery.queue.js';
 
@@ -60,6 +61,7 @@ export async function registerOutboundWebhookRoutes(app: FastifyInstance): Promi
     { preHandler: [requireAuth, csrfGuard] },
     async (req, reply) => {
       const auth = req.auth!;
+      const orgId = auth.orgId ?? (await getBootstrapOrgId(prisma));
       const input = CreateSchema.parse(req.body);
       // SEC-110 defense-in-depth: reject SSRF-prone URLs at registration,
       // before any secret is minted. The delivery-time guard catches DNS
@@ -75,6 +77,7 @@ export async function registerOutboundWebhookRoutes(app: FastifyInstance): Promi
       const created = await prisma.webhookSubscription.create({
         data: {
           id: uuidv7(),
+          orgId,
           ownerUserId: auth.userId,
           name: input.name,
           url: input.url,
@@ -178,6 +181,8 @@ export async function registerOutboundWebhookRoutes(app: FastifyInstance): Promi
       const delivery = await prisma.webhookDelivery.create({
         data: {
           id: uuidv7(),
+          // Phase 1.5: WebhookDelivery inherits org from its subscription.
+          orgId: sub.orgId,
           subscriptionId: sub.id,
           eventType: 'system.test',
           payload: { test: true, at: new Date().toISOString() },
@@ -243,6 +248,7 @@ export async function registerOutboundWebhookRoutes(app: FastifyInstance): Promi
       const fresh = await prisma.webhookDelivery.create({
         data: {
           id: uuidv7(),
+          orgId: delivery.subscription.orgId,
           subscriptionId: delivery.subscriptionId,
           eventType: delivery.eventType,
           payload: delivery.payload as object,

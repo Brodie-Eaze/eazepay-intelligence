@@ -10,7 +10,7 @@ export interface ListPartnersFilter {
 
 export interface IPartnerRepository {
   findById(id: string): Promise<Partner | null>;
-  findByExternalId(externalId: string): Promise<Partner | null>;
+  findByExternalId(orgId: string, externalId: string): Promise<Partner | null>;
   list(filter: ListPartnersFilter): Promise<Partner[]>;
   create(data: Prisma.PartnerUncheckedCreateInput): Promise<Partner>;
   update(id: string, data: Prisma.PartnerUpdateInput): Promise<Partner>;

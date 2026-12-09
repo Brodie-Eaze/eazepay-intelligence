@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import type { OrgRole, PrismaClient, RefreshToken, User } from '@prisma/client';
 import { v7 as uuidv7 } from 'uuid';
 import { getEnv } from '../../config/env.js';
+import { getBootstrapOrgId } from '../../shared/tenant/bootstrap-org.js';
 
 export interface MembershipRef {
   orgId: string;
@@ -51,11 +52,25 @@ export class AuthRepository {
     return m;
   }
 
+  /**
+   * Resolve the org a refresh token should be bound to. Phase 1 transition
+   * helper: prefers the user's oldest Membership (matches the active-org
+   * resolution in `signAccess`), falls back to the bootstrap org. Once
+   * every user is guaranteed to have a Membership this can drop the
+   * bootstrap fallback.
+   */
+  async resolveOrgIdForUser(userId: string): Promise<string> {
+    const m = await this.findOldestMembership(userId);
+    if (m) return m.orgId;
+    return getBootstrapOrgId(this.prisma);
+  }
+
   async recordLogin(userId: string): Promise<void> {
     await this.prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
   }
 
   async createRefreshToken(args: {
+    orgId: string;
     userId: string;
     familyId: string;
     rawToken: string;
@@ -64,6 +79,7 @@ export class AuthRepository {
     return this.prisma.refreshToken.create({
       data: {
         id: uuidv7(),
+        orgId: args.orgId,
         userId: args.userId,
         familyId: args.familyId,
         tokenHash: AuthRepository.hashRefresh(args.rawToken),
@@ -81,6 +97,7 @@ export class AuthRepository {
   async rotateRefreshToken(args: {
     oldId: string;
     newRaw: string;
+    orgId: string;
     userId: string;
     familyId: string;
     expiresAt: Date;
@@ -89,6 +106,7 @@ export class AuthRepository {
       const created = await tx.refreshToken.create({
         data: {
           id: uuidv7(),
+          orgId: args.orgId,
           userId: args.userId,
           familyId: args.familyId,
           tokenHash: AuthRepository.hashRefresh(args.newRaw),

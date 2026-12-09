@@ -136,6 +136,9 @@ export class OutboundWebhookService {
       const delivery = await this.prisma.webhookDelivery.create({
         data: {
           id: uuidv7(),
+          // Phase 1.5: each delivery inherits the subscription's org so
+          // tenant-scoped delivery audits stay accurate.
+          orgId: sub.orgId,
           subscriptionId: sub.id,
           eventType,
           payload: payload as object,
