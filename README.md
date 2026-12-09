@@ -70,6 +70,7 @@ Open <http://localhost:3011>, sign in with `admin@eazepay.local` / `Demo!1234`, 
 
 | Question                                                                        | Doc                                                                                              |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| **What's the product, who's it for, what does it require? (canonical PRD)**      | [`docs/PRD.md`](docs/PRD.md)                                                                      |
 | **What is this system, where does data come from, how does revenue attribute?** | [`docs/architecture/data-warehouse-overview.md`](docs/architecture/data-warehouse-overview.md)   |
 | **How does EazePay App push events to us?**                                     | [`docs/integration/eazepay-app-contract.md`](docs/integration/eazepay-app-contract.md)           |
 | **How do I deploy to Railway?**                                                 | [`docs/runbooks/railway-deployment.md`](docs/runbooks/railway-deployment.md)                     |
